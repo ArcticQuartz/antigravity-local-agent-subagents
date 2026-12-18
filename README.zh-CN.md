@@ -9,7 +9,7 @@
 </p>
 
 <p align="center">
-  一款原生的 Google Antigravity 插件，将本机安装的 <strong>Claude Code CLI (<code>claude</code>)</strong>、<strong>OpenAI Codex CLI (<code>codex</code>)</strong> 和 <strong>DeepSeek Harness (<code>dsh</code>)</strong> 封装为 Antigravity 子代理（Subagents）与统一 MCP 编排工具。
+  一款原生的 Google Antigravity 插件，将本机安装的 <strong>Claude Code CLI (<code>claude</code>)</strong>、<strong>OpenAI Codex CLI (<code>codex</code>)</strong> 和 <strong>DeepSeek Harness (<code>dsh</code>)</strong> 封装为 Antigravity 子代理（Subagents）与统一 MCP 编排工具。（由Gemini Helium辅助制作）
 </p>
 
 ---
