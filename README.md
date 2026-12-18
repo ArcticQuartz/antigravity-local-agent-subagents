@@ -9,7 +9,7 @@
 </p>
 
 <p align="center">
-  A native Google Antigravity plugin that turns your locally installed <strong>Claude Code CLI (<code>claude</code>)</strong>, <strong>OpenAI Codex CLI (<code>codex</code>)</strong>, and <strong>DeepSeek Harness (<code>dsh</code>)</strong> into first-class Antigravity subagents and MCP orchestration tools.
+  A native Google Antigravity plugin that turns your locally installed <strong>Claude Code CLI (<code>claude</code>)</strong>, <strong>OpenAI Codex CLI (<code>codex</code>)</strong>, and <strong>DeepSeek Harness (<code>dsh</code>)</strong> into first-class Antigravity subagents and MCP orchestration tools. (Made by Gemini Helium)
 </p>
 
 ---
