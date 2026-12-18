@@ -26,7 +26,7 @@ function resolveWorkingDir(cwd) {
 export class SubagentOrchestrator {
   constructor({ sessionStore, jobRegistry, providers } = {}) {
     this.sessionStore = sessionStore || new SessionStore();
-    this.jobRegistry = jobRegistry || new JobRegistry();
+    this.jobRegistry = jobRegistry || new JobRegistry(this.sessionStore.stateDir);
     this.providers = providers || PROVIDERS;
   }
 
@@ -116,32 +116,43 @@ export class SubagentOrchestrator {
 
   async delegateTask(params) {
     const provider = this.getProvider(params.provider);
+    const cwd = resolveWorkingDir(params.cwd);
+    const permissionMode = params.permission_mode || 'read_only';
 
-    if (params.background) {
-      // Validate cwd and executable upfront before detaching
-      const cwd = resolveWorkingDir(params.cwd);
-      provider.buildInvocation({ ...params, cwd });
+    // Validate executable upfront before creating a tracked job entry
+    provider.buildInvocation({ ...params, cwd });
 
-      const job = this.jobRegistry.create({
-        provider: provider.id,
-        cwd,
-        model: params.model || null,
-        promptPreview: params.prompt
+    const job = this.jobRegistry.create({
+      provider: provider.id,
+      cwd,
+      model: params.model || null,
+      promptPreview: params.prompt,
+      mode: params.background ? 'background' : 'sync',
+      permissionMode
+    });
+
+    const execution = this._executeProvider(
+      provider,
+      { ...params, cwd },
+      {
+        signal: job._abortController.signal,
+        onStdout: (chunk) => this.jobRegistry.appendStdout(job.jobId, chunk),
+        onStderr: (chunk) => this.jobRegistry.appendStderr(job.jobId, chunk)
+      }
+    )
+      .then((result) => {
+        this.jobRegistry.complete(job.jobId, result);
+        return result;
+      })
+      .catch((err) => {
+        this.jobRegistry.fail(job.jobId, err.message);
+        throw err;
       });
 
-      // Fire and forget in background
-      this._executeProvider(
-        provider,
-        { ...params, cwd },
-        {
-          signal: job._abortController.signal,
-          onStdout: (chunk) => this.jobRegistry.appendStdout(job.jobId, chunk),
-          onStderr: (chunk) => this.jobRegistry.appendStderr(job.jobId, chunk)
-        }
-      )
-        .then((result) => this.jobRegistry.complete(job.jobId, result))
-        .catch((err) => this.jobRegistry.fail(job.jobId, err.message));
-
+    if (params.background) {
+      execution.catch(() => {
+        // Error is already persisted on the job record
+      });
       return {
         mode: 'background',
         jobId: job.jobId,
@@ -152,9 +163,10 @@ export class SubagentOrchestrator {
       };
     }
 
-    const result = await this._executeProvider(provider, params);
+    const result = await execution;
     return {
       mode: 'sync',
+      jobId: job.jobId,
       ...result
     };
   }

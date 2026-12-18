@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Local Subagents</title>
+    <link rel="stylesheet" href="/styles.css" />
+  </head>
+  <body>
+    <header class="header">
+      <div class="title-row">
+        <span class="pulse-dot idle" id="statusDot"></span>
+        <h1>Local Subagents</h1>
+        <span class="active-badge idle" id="activeBadge">0 active</span>
+      </div>
+      <div class="conn-meta" id="connMeta">Connecting…</div>
+    </header>
+
+    <section class="counters" aria-label="Subagent counters">
+      <div class="counter-card claude">
+        <div class="counter-label">Claude CLI</div>
+        <div class="counter-val" id="countClaude">0</div>
+      </div>
+      <div class="counter-card codex">
+        <div class="counter-label">Codex CLI</div>
+        <div class="counter-val" id="countCodex">0</div>
+      </div>
+      <div class="counter-card deepseek">
+        <div class="counter-label">DeepSeek</div>
+        <div class="counter-val" id="countDeepseek">0</div>
+      </div>
+      <div class="counter-card native">
+        <div class="counter-label">Native</div>
+        <div class="counter-val" id="countNative">0</div>
+      </div>
+    </section>
+
+    <nav class="tabs" role="tablist">
+      <button class="tab active" data-tab="active" role="tab">
+        Active <span class="tab-count" id="tabActiveCount">0</span>
+      </button>
+      <button class="tab" data-tab="history" role="tab">
+        History <span class="tab-count" id="tabHistoryCount">0</span>
+      </button>
+      <button class="tab" data-tab="sessions" role="tab">
+        Sessions <span class="tab-count" id="tabSessionsCount">0</span>
+      </button>
+      <button class="clear-btn" id="clearFinishedBtn" title="Clear finished jobs">Clear</button>
+    </nav>
+
+    <main id="content" class="content"></main>
+
+    <script src="/app.js"></script>
+  </body>
+</html>

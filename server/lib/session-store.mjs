@@ -4,15 +4,24 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const DEFAULT_STATE_DIR =
+export const DEFAULT_STATE_DIR =
   process.env.LOCAL_SUBAGENTS_STATE_DIR || path.resolve(__dirname, '..', '..', '.state');
 const MAX_SESSIONS = 100;
 const MAX_JOBS = 50;
 const TAIL_LIMIT = 4000;
+const STREAM_FLUSH_MS = 250;
+const CANCEL_POLL_MS = 500;
 
 function trimTail(str, limit = TAIL_LIMIT) {
   if (!str) return '';
   return str.length > limit ? str.slice(-limit) : str;
+}
+
+function atomicWriteJson(filePath, data) {
+  fs.mkdirSync(path.dirname(filePath), { recursive: true });
+  const tmp = `${filePath}.${process.pid}.${Date.now()}.tmp`;
+  fs.writeFileSync(tmp, JSON.stringify(data, null, 2), 'utf8');
+  fs.renameSync(tmp, filePath);
 }
 
 export class SessionStore {
@@ -35,10 +44,7 @@ export class SessionStore {
 
   _save() {
     try {
-      fs.mkdirSync(this.stateDir, { recursive: true });
-      const tmp = `${this.filePath}.${process.pid}.tmp`;
-      fs.writeFileSync(tmp, JSON.stringify(this.sessions, null, 2), 'utf8');
-      fs.renameSync(tmp, this.filePath);
+      atomicWriteJson(this.filePath, this.sessions);
     } catch {
       // Non-fatal: session persistence is best-effort
     }
@@ -96,23 +102,146 @@ export class SessionStore {
   }
 }
 
+function isProcessAlive(pid) {
+  if (!pid || typeof pid !== 'number') return false;
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (err) {
+    return err?.code === 'EPERM';
+  }
+}
+
 export class JobRegistry {
-  constructor() {
+  constructor(stateDir = DEFAULT_STATE_DIR) {
+    this.stateDir = stateDir;
+    this.filePath = stateDir ? path.join(stateDir, 'jobs.json') : null;
+    this.cancelDir = stateDir ? path.join(stateDir, 'cancel') : null;
     this.jobs = new Map();
+    this._flushTimer = null;
+    this._cancelTimer = null;
   }
 
-  create({ provider, cwd, model, promptPreview }) {
+  _serializeJob(job) {
+    return {
+      jobId: job.jobId,
+      provider: job.provider,
+      mode: job.mode,
+      permissionMode: job.permissionMode,
+      cwd: job.cwd,
+      model: job.model,
+      promptPreview: job.promptPreview,
+      status: job.status,
+      startedAt: job.startedAt,
+      finishedAt: job.finishedAt,
+      durationMs: job.durationMs ?? null,
+      sessionId: job.sessionId ?? null,
+      ownerPid: job.ownerPid,
+      stdoutTail: job.stdoutTail,
+      stderrTail: job.stderrTail,
+      error: job.error
+    };
+  }
+
+  _loadExistingFromDisk() {
+    if (!this.filePath) return [];
+    try {
+      if (!fs.existsSync(this.filePath)) return [];
+      const raw = fs.readFileSync(this.filePath, 'utf8');
+      const parsed = JSON.parse(raw);
+      return Array.isArray(parsed) ? parsed : [];
+    } catch {
+      return [];
+    }
+  }
+
+  _flushToDisk() {
+    if (!this.filePath) return;
+    if (this._flushTimer) {
+      clearTimeout(this._flushTimer);
+      this._flushTimer = null;
+    }
+    try {
+      // Merge with jobs written by other live MCP server instances so parallel
+      // Antigravity sessions all appear in the sidecar monitor together.
+      const merged = new Map();
+      for (const existing of this._loadExistingFromDisk()) {
+        if (!existing?.jobId) continue;
+        if (existing.ownerPid === process.pid) continue;
+        if (
+          (existing.status === 'running' || existing.status === 'cancelling') &&
+          !isProcessAlive(existing.ownerPid)
+        ) {
+          existing.status = 'interrupted';
+          existing.finishedAt = existing.finishedAt || new Date().toISOString();
+          existing.error = existing.error || 'Owning MCP server process exited unexpectedly.';
+        }
+        merged.set(existing.jobId, existing);
+      }
+      for (const job of this.jobs.values()) {
+        merged.set(job.jobId, this._serializeJob(job));
+      }
+      const list = Array.from(merged.values())
+        .sort((a, b) => String(b.startedAt || '').localeCompare(String(a.startedAt || '')))
+        .slice(0, MAX_JOBS);
+      atomicWriteJson(this.filePath, list);
+    } catch {
+      // Non-fatal: disk sync is best-effort
+    }
+  }
+
+  _scheduleFlush() {
+    if (!this.filePath || this._flushTimer) return;
+    this._flushTimer = setTimeout(() => {
+      this._flushTimer = null;
+      this._flushToDisk();
+    }, STREAM_FLUSH_MS);
+    this._flushTimer.unref?.();
+  }
+
+  _ensureCancelWatcher() {
+    if (!this.cancelDir || this._cancelTimer) return;
+    this._cancelTimer = setInterval(() => {
+      let hasActive = false;
+      for (const job of this.jobs.values()) {
+        if (job.status === 'running') {
+          hasActive = true;
+          const marker = path.join(this.cancelDir, job.jobId);
+          if (fs.existsSync(marker)) {
+            try {
+              fs.unlinkSync(marker);
+            } catch {
+              // ignore
+            }
+            this.cancel(job.jobId);
+          }
+        }
+      }
+      if (!hasActive && this._cancelTimer) {
+        clearInterval(this._cancelTimer);
+        this._cancelTimer = null;
+      }
+    }, CANCEL_POLL_MS);
+    this._cancelTimer.unref?.();
+  }
+
+  create({ provider, cwd, model, promptPreview, mode = 'background', permissionMode = 'read_only' }) {
     const id = `${provider}-${crypto.randomBytes(4).toString('hex')}`;
     const abortController = new AbortController();
     const job = {
       jobId: id,
       provider,
+      mode,
+      permissionMode,
       cwd: cwd || process.cwd(),
       model: model || null,
       promptPreview: (promptPreview || '').replace(/\s+/g, ' ').trim().slice(0, 140),
       status: 'running',
       startedAt: new Date().toISOString(),
       finishedAt: null,
+      durationMs: null,
+      sessionId: null,
+      ownerPid: process.pid,
       stdoutTail: '',
       stderrTail: '',
       result: null,
@@ -127,6 +256,8 @@ export class JobRegistry {
 
     this.jobs.set(id, job);
     this._prune();
+    this._flushToDisk();
+    this._ensureCancelWatcher();
     return job;
   }
 
@@ -134,12 +265,14 @@ export class JobRegistry {
     const job = this.jobs.get(jobId);
     if (!job) return;
     job.stdoutTail = trimTail(job.stdoutTail + chunk);
+    this._scheduleFlush();
   }
 
   appendStderr(jobId, chunk) {
     const job = this.jobs.get(jobId);
     if (!job) return;
     job.stderrTail = trimTail(job.stderrTail + chunk);
+    this._scheduleFlush();
   }
 
   complete(jobId, result) {
@@ -153,10 +286,13 @@ export class JobRegistry {
           ? 'completed'
           : 'failed';
     job.finishedAt = new Date().toISOString();
+    job.durationMs = result.durationMs ?? null;
+    job.sessionId = result.sessionId ?? null;
     job.result = result;
     if (!result.ok && result.error) {
       job.error = result.error;
     }
+    this._flushToDisk();
     job._resolveDone?.(job);
   }
 
@@ -166,6 +302,7 @@ export class JobRegistry {
     job.status = 'failed';
     job.finishedAt = new Date().toISOString();
     job.error = errorMessage;
+    this._flushToDisk();
     job._resolveDone?.(job);
   }
 
@@ -177,6 +314,7 @@ export class JobRegistry {
     }
     job._abortController.abort();
     job.status = 'cancelling';
+    this._flushToDisk();
     return { found: true, cancelled: true, status: job.status };
   }
 
@@ -196,18 +334,8 @@ export class JobRegistry {
     const job = this.jobs.get(jobId);
     if (!job) return null;
     return {
-      jobId: job.jobId,
-      provider: job.provider,
-      cwd: job.cwd,
-      model: job.model,
-      promptPreview: job.promptPreview,
-      status: job.status,
-      startedAt: job.startedAt,
-      finishedAt: job.finishedAt,
-      stdoutTail: job.stdoutTail,
-      stderrTail: job.stderrTail,
-      result: job.result,
-      error: job.error
+      ...this._serializeJob(job),
+      result: job.result
     };
   }
 
@@ -215,9 +343,13 @@ export class JobRegistry {
     return Array.from(this.jobs.values()).map((j) => ({
       jobId: j.jobId,
       provider: j.provider,
+      mode: j.mode,
+      permissionMode: j.permissionMode,
       status: j.status,
       startedAt: j.startedAt,
       finishedAt: j.finishedAt,
+      durationMs: j.durationMs,
+      sessionId: j.sessionId,
       promptPreview: j.promptPreview
     }));
   }

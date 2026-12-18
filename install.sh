@@ -7,7 +7,7 @@ TARGET_DIR="${HOME}/.gemini/config/plugins/local-agent-subagents"
 echo "Installing local-agent-subagents plugin to: ${TARGET_DIR}"
 mkdir -p "${TARGET_DIR}/server"
 
-for item in plugin.json mcp_config.json README.md README.zh-CN.md LICENSE assets agents skills rules; do
+for item in plugin.json mcp_config.json README.md README.zh-CN.md LICENSE assets agents skills rules sidecars; do
   if [ -e "${SOURCE_DIR}/${item}" ]; then
     rm -rf "${TARGET_DIR}/${item}"
     cp -R "${SOURCE_DIR}/${item}" "${TARGET_DIR}/${item}"

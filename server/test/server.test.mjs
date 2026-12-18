@@ -12,6 +12,7 @@ import { claudeProvider } from '../lib/providers/claude.mjs';
 import { codexProvider } from '../lib/providers/codex.mjs';
 import { deepseekProvider } from '../lib/providers/deepseek.mjs';
 import { JobRegistry, SessionStore } from '../lib/session-store.mjs';
+import { createMonitorServer } from '../../sidecars/subagent_monitor/main.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const SERVER_ENTRY = path.resolve(__dirname, '..', 'index.mjs');
@@ -168,7 +169,7 @@ describe('Provider output parsing & orchestration with mock CLIs', () => {
 
       const orchestrator = new SubagentOrchestrator({
         sessionStore: new SessionStore(stateDir),
-        jobRegistry: new JobRegistry()
+        jobRegistry: new JobRegistry(stateDir)
       });
 
       // 1. Health check
@@ -296,6 +297,126 @@ describe('MCP stdio protocol end-to-end integration', () => {
       assert.ok(claudeStatus.installHint);
     } finally {
       await client.close();
+    }
+  });
+});
+
+describe('Subagent Monitor sidecar backend', () => {
+  it('serves UI, tracks live job counts + native transcript, enforces token, and writes cancel markers', async () => {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'las-monitor-'));
+    const stateDir = path.join(tmp, 'state');
+    const appDataDir = path.join(tmp, 'appdata');
+    const convId = '11111111-2222-3333-4444-555555555555';
+    const logDir = path.join(appDataDir, 'brain', convId, '.system_generated', 'logs');
+    fs.mkdirSync(stateDir, { recursive: true });
+    fs.mkdirSync(logDir, { recursive: true });
+
+    fs.writeFileSync(
+      path.join(stateDir, 'jobs.json'),
+      JSON.stringify([
+        {
+          jobId: 'claude-aaaa1111',
+          provider: 'claude',
+          mode: 'sync',
+          permissionMode: 'read_only',
+          promptPreview: 'Review auth module',
+          status: 'running',
+          startedAt: new Date().toISOString(),
+          finishedAt: null,
+          ownerPid: process.pid,
+          stdoutTail: 'Analyzing...',
+          stderrTail: ''
+        },
+        {
+          jobId: 'codex-bbbb2222',
+          provider: 'codex',
+          mode: 'background',
+          permissionMode: 'workspace_write',
+          promptPreview: 'Write unit tests',
+          status: 'completed',
+          startedAt: new Date().toISOString(),
+          finishedAt: new Date().toISOString(),
+          ownerPid: process.pid,
+          stdoutTail: 'Done',
+          stderrTail: ''
+        }
+      ]),
+      'utf8'
+    );
+
+    fs.writeFileSync(
+      path.join(logDir, 'transcript.jsonl'),
+      JSON.stringify({
+        step_index: 3,
+        created_at: '2026-12-19T00:00:00Z',
+        tool_calls: [
+          {
+            name: 'invoke_subagent',
+            args: { Role: 'Codebase Researcher', TypeName: 'research' }
+          }
+        ]
+      }) + '\n',
+      'utf8'
+    );
+
+    const server = createMonitorServer({
+      stateDir,
+      token: 'secret-tok',
+      defaultConversationId: convId,
+      appDataDir
+    });
+    await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+    const port = server.address().port;
+    const base = `http://127.0.0.1:${port}`;
+
+    try {
+      const htmlRes = await fetch(`${base}/?token=secret-tok`);
+      assert.equal(htmlRes.status, 200);
+      const html = await htmlRes.text();
+      assert.match(html, /Local Subagents/);
+      assert.match(html, /window\.__SUBAGENT_MONITOR__/);
+
+      const stateRes = await fetch(`${base}/api/state`);
+      assert.equal(stateRes.status, 200);
+      const state = await stateRes.json();
+      assert.equal(state.counts.totalActive, 1);
+      assert.equal(state.counts.claudeActive, 1);
+      assert.equal(state.counts.codexActive, 0);
+      assert.equal(state.counts.completed, 1);
+      assert.equal(state.counts.nativeDispatched, 1);
+      assert.equal(state.native.items[0].role, 'Codebase Researcher');
+
+      // Unauthorized cancel rejected
+      const unauthRes = await fetch(`${base}/api/cancel`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ jobId: 'claude-aaaa1111' })
+      });
+      assert.equal(unauthRes.status, 401);
+
+      // Authorized cancel writes marker file
+      const cancelRes = await fetch(`${base}/api/cancel`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Sidecar-Token': 'secret-tok'
+        },
+        body: JSON.stringify({ jobId: 'claude-aaaa1111' })
+      });
+      assert.equal(cancelRes.status, 200);
+      assert.equal(fs.existsSync(path.join(stateDir, 'cancel', 'claude-aaaa1111')), true);
+
+      // Clear finished keeps only active running job
+      const clearRes = await fetch(`${base}/api/clear-finished`, {
+        method: 'POST',
+        headers: { 'X-Sidecar-Token': 'secret-tok' }
+      });
+      assert.equal(clearRes.status, 200);
+      const clearData = await clearRes.json();
+      assert.equal(clearData.removed, 1);
+    } finally {
+      await new Promise((resolve) => server.close(resolve));
+      await removeDirSafe(tmp);
     }
   });
 });

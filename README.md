@@ -22,6 +22,9 @@
   - `delegate_parallel` — Fans out 1–8 tasks concurrently across any mix of local agents (ideal for multi-model code reviews, second opinions, or parallel workstreams).
   - `get_job_status` / `cancel_job` — Inspect live output tails, long-poll running jobs, or terminate the full child process tree.
   - `list_sessions` — Persists returned `sessionId` / `thread_id` handles so you can resume conversations across turns.
+- **Real-Time Subagent Monitor Sidecar** (`sidecars/subagent_monitor`):
+  - Zero-dependency auxiliary pane UI backed by Server-Sent Events (SSE) showing live active counts for **Claude CLI**, **Codex CLI**, **DeepSeek Harness**, and **Native Subagents** in the current conversation.
+  - Displays live elapsed timers, expandable stdout/stderr output tails, one-click **Cancel** (cross-process cancel markers), finished history, and persisted `sessionId` copy buttons.
 - **3 Native Antigravity Subagents** (`agents/`):
   - `claude-cli` ([agents/claude-cli.md](./agents/claude-cli.md))
   - `codex-cli` ([agents/codex-cli.md](./agents/codex-cli.md))

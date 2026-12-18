@@ -22,6 +22,9 @@
   - `delegate_parallel`：并发向 1–8 个本地 Agent 派发任务（适合多模型代码审查、交叉验证、独立子任务并行）。
   - `get_job_status` / `cancel_job`：查看后台任务实时输出尾部、长轮询等待完成，或终止完整子进程树。
   - `list_sessions`：持久化保存各 Agent 返回的 `sessionId` / `thread_id`，支持跨轮次续聊。
+- **实时 Subagent 监控侧边栏面板（Sidecar UI）**（`sidecars/subagent_monitor`）：
+  - 零外部依赖的右侧辅助面板，基于 SSE（Server-Sent Events）实时显示当前运行的 **Claude CLI**、**Codex CLI**、**DeepSeek Harness** 以及当前会话 **原生 Subagent** 数量。
+  - 支持实时计时、展开查看 stdout/stderr 输出尾部、跨进程一键取消（**Cancel**）、历史记录清理，以及已持久化 `sessionId` 一键复制。
 - **三个原生 Antigravity Subagent**（`agents/`）：
   - `claude-cli`（[agents/claude-cli.md](./agents/claude-cli.md)）
   - `codex-cli`（[agents/codex-cli.md](./agents/codex-cli.md)）

@@ -31,7 +31,7 @@ jobs:
         run: npm ci
 
       - name: Validate plugin manifests
-        run: node -e "const fs=require('fs'); JSON.parse(fs.readFileSync('plugin.json','utf8')); JSON.parse(fs.readFileSync('mcp_config.json','utf8')); console.log('Manifests valid');"
+        run: node -e "const fs=require('fs'); for (const f of ['plugin.json','mcp_config.json','sidecars/subagent_monitor/sidecar.json']) JSON.parse(fs.readFileSync(f,'utf8')); console.log('Manifests valid');"
 
       - name: Run tests
         working-directory: server

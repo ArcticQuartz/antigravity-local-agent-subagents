@@ -6,7 +6,7 @@ $targetDir = Join-Path $env:USERPROFILE '.gemini\config\plugins\local-agent-suba
 Write-Host "Installing local-agent-subagents plugin to: $targetDir"
 New-Item -ItemType Directory -Path $targetDir -Force | Out-Null
 
-$items = @('plugin.json', 'mcp_config.json', 'README.md', 'README.zh-CN.md', 'LICENSE', 'assets', 'agents', 'skills', 'rules')
+$items = @('plugin.json', 'mcp_config.json', 'README.md', 'README.zh-CN.md', 'LICENSE', 'assets', 'agents', 'skills', 'rules', 'sidecars')
 foreach ($item in $items) {
   $src = Join-Path $sourceDir $item
   if (Test-Path $src) {
