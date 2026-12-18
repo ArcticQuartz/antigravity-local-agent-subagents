@@ -1,0 +1,18 @@
+{
+  "name": "local-agent-subagents",
+  "displayName": "Local Agent Subagents",
+  "version": "1.0.0",
+  "description": "Use local Claude Code CLI, OpenAI Codex CLI, and DeepSeek Harness (dsh) as native Antigravity subagents via a unified MCP orchestrator with session continuity and parallel delegation.",
+  "author": {
+    "name": "ArcticQuartz",
+    "url": "https://github.com/ArcticQuartz"
+  },
+  "homepage": "https://github.com/ArcticQuartz/antigravity-local-agent-subagents",
+  "repository": "https://github.com/ArcticQuartz/antigravity-local-agent-subagents",
+  "logo": "assets/logo.svg",
+  "suggestedPrompts": [
+    "Check which local agent CLIs (Claude, Codex, DeepSeek Harness) are available",
+    "Delegate a read-only code review in parallel to Claude CLI and Codex CLI",
+    "Ask local Claude CLI subagent to analyze this repository and propose a refactor"
+  ]
+}
