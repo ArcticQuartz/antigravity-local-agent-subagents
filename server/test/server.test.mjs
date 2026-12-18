@@ -18,7 +18,8 @@ const SERVER_ENTRY = path.resolve(__dirname, '..', 'index.mjs');
 
 function createMockCliScript(tempDir, name, jsBody) {
   const jsPath = path.join(tempDir, `${name}.mjs`);
-  fs.writeFileSync(jsPath, jsBody, 'utf8');
+  const scriptContent = `#!/usr/bin/env node\n${jsBody.trimStart()}`;
+  fs.writeFileSync(jsPath, scriptContent, 'utf8');
   if (process.platform === 'win32') {
     const cmdPath = path.join(tempDir, `${name}.cmd`);
     fs.writeFileSync(
